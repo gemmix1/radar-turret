@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Signal-Radar</title>
+<style>
+:root{
+  --bg:#05100c; --panel:#0b1a14; --panel2:#0f231b; --line:#1d3b2e; --text:#d6f5e6; --dim:#7fa896;
+  --gruen:#38e08c; --gelb:#ffd24a; --rot:#ff5a4f; --blau:#5ab4ff; --akzent:#38e08c;
+  --radius:12px; --fs:15px;
+}
+:root[data-theme="light"]{
+  --bg:#eef4f1; --panel:#ffffff; --panel2:#f3f8f5; --line:#c9dbd2; --text:#0d2219; --dim:#557466;
+  --gruen:#0e9f5c; --gelb:#b88a00; --rot:#d23a30; --blau:#1f72c4; --akzent:#0e9f5c;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:var(--fs)/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0 8px 0 0;letter-spacing:.5px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--dim);white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--rot)}
+.dot.ok{background:var(--gruen)} .dot.sim{background:var(--gelb)}
+.rechts{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+button,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer}
+button.an{background:var(--rot);border-color:var(--rot);color:#fff}
+button.primaer{background:var(--akzent);border-color:var(--akzent);color:#04140c;font-weight:600}
+nav{display:flex;gap:4px;padding:8px 16px;overflow-x:auto;background:var(--bg)}
+nav button{flex:0 0 auto;border-radius:99px}
+nav button[aria-selected="true"]{background:var(--akzent);color:#04140c;border-color:var(--akzent);font-weight:600}
+main{padding:0 16px 24px;display:grid;gap:12px}
+.karte{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px;min-width:0}
+.karte h2{font-size:14px;margin:0 0 8px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+canvas{display:block;width:100%;touch-action:none}
+.kennz{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.kz{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.kz b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.kz span{font-size:12px;color:var(--dim)}
+.legende{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin-top:6px}
+.skala{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#0d3b26,#38e08c,#ffd24a,#ff5a4f)}
+.hinweis{font-size:13px;color:var(--dim)}
+.zeile{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+input[type=range]{width:100%}
+.kamera{position:relative;aspect-ratio:4/3;background:#000;border-radius:10px;overflow:hidden}
+.kamera img,.kamera canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+[hidden]{display:none!important}
+.tab{display:none} .tab.aktiv{display:block}
+@media (min-width:1000px){
+  nav{display:none}
+  main{grid-template-columns:1.4fr 1fr;grid-auto-flow:dense}
+  .tab{display:block}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>📡 Signal-Radar</h1>
+  <span class="chip"><span id="dot" class="dot"></span><span id="verb">getrennt</span></span>
+  <span class="chip" id="quelle">–</span>
+  <div class="rechts">
+    <button id="btnSim" title="Simulation ein/aus">Simulation</button>
+    <button id="btnRec">● Aufnahme</button>
+    <button id="btnTheme" title="Hell/Dunkel umschalten" aria-label="Hell/Dunkel umschalten">☀︎/☾</button>
+  </div>
+</header>
+<nav id="reiter" role="tablist">
+  <button data-tab="3d" aria-selected="true">3D</button>
+  <button data-tab="radar">Radar</button>
+  <button data-tab="kanal">Kanäle</button>
+  <button data-tab="kamera">Kamera</button>
+  <button data-tab="info">Aufnahme &amp; Info</button>
+</nav>
+<main>
+  <section class="karte tab aktiv" id="tab-3d">
+    <h2>3D-Lagebild – physisch + Funk</h2>
+    <canvas id="c3d" height="420" aria-label="3D-Ansicht"></canvas>
+    <div class="zeile">
+      <button id="btnDreh">Auto-Drehen: an</button>
+      <label class="chip"><input type="checkbox" id="chkFunk" checked> Funk</label>
+      <label class="chip"><input type="checkbox" id="chkPhys" checked> Physisch</label>
+    </div>
+    <div class="legende">wenig <div class="skala"></div> viel Funkverkehr (Pakete/s)</div>
+    <p class="hinweis">Ziehen = drehen, zwei Finger/Mausrad = zoomen. Ohne Höhenangabe (v1) wird Funk als senkrechter Vorhang in der Richtung gezeigt, mit Höhe (v2) als Zellen auf einer Halbkugel.</p>
+  </section>
+
+  <section class="karte tab" id="tab-radar">
+    <h2>Radar von oben</h2>
+    <canvas id="cRadar" height="360" aria-label="Radarbild"></canvas>
+    <div class="kennz" style="margin-top:10px">
+      <div class="kz"><b id="kzRate">–</b><span>Pakete/s gesamt</span></div>
+      <div class="kz"><b id="kzRicht">–</b><span>stärkste Richtung</span></div>
+      <div class="kz"><b id="kzKanal">–</b><span>aktivster Kanal</span></div>
+      <div class="kz"><b id="kzZiele">–</b><span>physische Objekte</span></div>
+    </div>
+  </section>
+
+  <section class="karte tab" id="tab-kanal">
+    <h2>Kanäle 2,4 GHz</h2>
+    <canvas id="cKanal" height="170" aria-label="Kanalbalken"></canvas>
+    <h2 style="margin-top:12px">Wasserfall (neueste oben)</h2>
+    <canvas id="cWasser" height="180" aria-label="Wasserfall"></canvas>
+    <p class="hinweis">Obere Zahl: Pakete/s, untere Zahl: Signalstärke in dBm. Gemessen werden die Kanäle 1, 6 und 11; Nachbarkanäle erscheinen schwächer mit. Nur Anzahl und Signalstärke – kein Inhalt.</p>
+  </section>
+
+  <section class="karte tab" id="tab-kamera">
+    <h2>Kamera mit Funk-Overlay</h2>
+    <div class="kamera"><img id="kamImg" alt="" hidden><canvas id="cKam"></canvas></div>
+    <p class="hinweis" id="kamInfo">Kamerabild über <code>?kamera=URL</code> einbinden; Sichtfeld über <code>?hfov=</code> (Grad).</p>
+  </section>
+
+  <section class="karte tab" id="tab-info">
+    <h2>Aufnahme</h2>
+    <div class="kennz">
+      <div class="kz"><b id="recF">0</b><span>Funk-Fenster</span></div>
+      <div class="kz"><b id="recP">0</b><span>Physische Zeilen</span></div>
+    </div>
+    <div class="zeile">
+      <button id="dlFunk">Funk als CSV</button>
+      <button id="dlPhys">Physisch als CSV</button>
+      <button id="dlJson">Alles als JSON</button>
+      <button id="btnLeeren">Leeren</button>
+    </div>
+    <p class="hinweis">Gespeichert werden nur Zählwerte je Zeit, Richtung und Kanal (Pakete, Signalstärke) – keine Geräteadressen, keine Netznamen, keine Inhalte. Die Aufnahme liegt nur in diesem Browser, bis sie heruntergeladen wird.</p>
+    <h2 style="margin-top:14px">Testbetrieb: Antennenwinkel von Hand</h2>
+    <p class="hinweis">Nur mit der Test-Firmware „FUNKTEST“: Antenne drehen und hier den Winkel nachstellen.</p>
+    <input type="range" id="handAz" min="0" max="355" step="5" value="0" aria-label="Antennenwinkel">
+    <div class="zeile"><span class="chip" id="handWert">0°</span></div>
+    <h2 style="margin-top:14px">Status</h2>
+    <table id="stat"><tbody></tbody></table>
+  </section>
+</main>
+
+<script>
+"use strict";
+// ======================================================================= Grundlagen
+const $ = s => document.querySelector(s);
+const AZ = 72, EL = 7, EL_MIN = -10, EL_SCHRITT = 10, KANAELE = 13;
+const PARAM = new URLSearchParams(location.search);
+const HFOV = parseFloat(PARAM.get("hfov") || "62");          // Kamera-Sichtfeld (DB prüfen)
+const R_MAX = parseFloat(PARAM.get("rmax") || "500");        // Radarreichweite in cm
+const ANT_H = parseFloat(PARAM.get("anth") || "120");        // Antennenhöhe in cm (3D)
+const norm360 = w => ((w % 360) + 360) % 360;
+const diff180 = (a, b) => { const d = norm360(b - a); return d > 180 ? d - 360 : d; };
+const rad = g => g * Math.PI / 180;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// Zustand
+const Z = {
+  funk: null,            // letzte "funk"-Nachricht
+  maxRate: 50,           // für die Farbskala (passt sich an)
+  physisch: [],          // [{x,y,z}] cm, x rechts, y vorne, z oben
+  ziele: [],             // [{id,x,y,z,status}]
+  letzteAz: null,        // Richtung des neuesten Fensters
+  wasser: [],            // Zeilen für den Wasserfall
+  rec: false, recFunk: [], recPhys: [], recT0: 0,
+  sim: false, verbunden: false,
+};
+
+// Farbskala dunkelgrün → grün → gelb → rot (logarithmisch)
+const STOPS = [[13,59,38],[56,224,140],[255,210,74],[255,90,79]];
+function farbe(rate, alpha = 1) {
+  if (rate == null) return null;
+  const t = Math.min(1, Math.log10(1 + rate) / Math.log10(1 + Z.maxRate));
+  const x = t * (STOPS.length - 1), i = Math.min(STOPS.length - 2, Math.floor(x)), f = x - i;
+  const c = STOPS[i].map((v, k) => Math.round(v + f * (STOPS[i + 1][k] - v)));
+  return `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
+}
+// Alter in Sekunden → Deckkraft (alte Messungen verblassen)
+const deck = alt => alt == null ? 0 : Math.max(0.15, 1 - alt / 20);
+
+// Canvas auf Gerätepixel bringen
+function vorbereiten(cv) {
+  const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  const w = Math.max(10, r.width);
+  if (!cv.dataset.h) cv.dataset.h = cv.height;
+  // 3D-Ansicht wächst mit der Breite (Laptop/Beamer), sonst feste Höhe
+  const h = cv.id === "c3d" ? Math.round(Math.min(720, Math.max(380, w * 0.68))) : +cv.dataset.h;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + "px";
+  }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w, h };
+}
+
+// ======================================================================= Nachrichten
+function beiNachricht(m) {
+  if (m.type === "funk") beiFunk(m);
+  else if (m.type === "physisch") beiPhysisch(m.punkte || [], m.ziele || []);
+  else if (m.type === "radar") {
+    // v1-Radar: [[winkel°, entfernung cm], …] → kartesisch (Adapter, ggf. an v1-Format anpassen)
+    const pts = (m.punkte || []).map(p => Array.isArray(p) ? { w: p[0], d: p[1], z: p[2] } : p)
+      .map(p => [Math.sin(rad(p.w)) * p.d, Math.cos(rad(p.w)) * p.d, p.z ?? 0]);
+    beiPhysisch(pts, []);
+  }
+}
+function beiFunk(m) {
+  Z.funk = m;
+  const rates = [...(m.az || []), ...(m.kanal || [])].filter(v => v != null);
+  if (rates.length) Z.maxRate = Math.max(20, Z.maxRate * 0.95, ...rates);
+  const f = m.f || [];
+  for (let i = f.length - 1; i >= 0; i--) if (f[i][2] != null) { Z.letzteAz = f[i][2]; break; }
+  Z.wasser.unshift((m.kanal || []).slice());
+  if (Z.wasser.length > 120) Z.wasser.pop();
+  if (Z.rec) {
+    const jetzt = Date.now();
+    for (const r of f) Z.recFunk.push([jetzt, ...r]);
+    if (Z.recFunk.length > 300000) Z.recFunk.splice(0, Z.recFunk.length - 300000);
+  }
+  zeichneAlles();
+}
+function beiPhysisch(punkte, ziele) {
+  Z.physisch = punkte.map(p => ({ x: p[0], y: p[1], z: p[2] ?? 0 }));
+  Z.ziele = ziele;
+  if (Z.rec) {
+    const jetzt = Date.now();
+    if (!Z.recPhysT || jetzt - Z.recPhysT > 1000) {      // höchstens 1× pro Sekunde speichern
+      Z.recPhysT = jetzt;
+      for (const p of Z.physisch) Z.recPhys.push([jetzt, "punkt", "", p.x, p.y, p.z, ""]);
+      for (const t of ziele) Z.recPhys.push([jetzt, "ziel", t.id, t.x, t.y, t.z, t.status || ""]);
+    }
+  }
+}
+
+// ======================================================================= Verbindung
+let ws = null, wsVersuch = null;
+function verbinden() {
+  const url = PARAM.get("ws") || (location.protocol.startsWith("http") ? `ws://${location.host}/ws` : null);
+  if (!url) { simStarten(); return; }
+  try { ws = new WebSocket(url); } catch (e) { simStarten(); return; }
+  ws.onopen = () => { Z.verbunden = true; simStoppen(); status(); };
+  ws.onclose = () => { Z.verbunden = false; status(); clearTimeout(wsVersuch); wsVersuch = setTimeout(verbinden, 3000); };
+  ws.onerror = () => { if (!Z.verbunden && !Z.sim) simStarten(); };
+  ws.onmessage = ev => { try { beiNachricht(JSON.parse(ev.data)); } catch (e) { /* ungültig: ignorieren */ } };
+}
+function status() {
+  $("#dot").className = "dot " + (Z.sim ? "sim" : Z.verbunden ? "ok" : "");
+  $("#verb").textContent = Z.sim ? "Simulation" : Z.verbunden ? "verbunden" : "getrennt";
+  $("#quelle").textContent = Z.funk && Z.funk.el ? "mit Höhe (v2)" : "nur Richtung (v1)";
+  $("#btnSim").classList.toggle("primaer", Z.sim);
+}
+
+// ======================================================================= Simulation
+// Erzeugt Nachrichten im echten Format: Funkquellen mit Richtung/Höhe, Antenne mit
+// ca. 65° Keulenbreite, dazu Raumwände, Ballons und eine gehende Person.
+const QUELLEN = [
+  { az: 40, el: 20, kanal: 6, mgmt: 10, data: 25, rssi: -48, burst: 0.3 },   // Router
+  { az: 205, el: 5, kanal: 11, mgmt: 1, data: 60, rssi: -55, burst: 0.8 },   // Handy
+  { az: 300, el: 35, kanal: 1, mgmt: 8, data: 4, rssi: -67, burst: 0.1 },    // Gerät an der Decke
+  { az: 120, el: 0, kanal: 6, mgmt: 3, data: 12, rssi: -72, burst: 0.5 },    // Laptop
+];
+let simTimer = null, simT = 0, simMitEl = PARAM.get("sim") === "v2";
+const simKarte = { az: new Array(AZ).fill(null), alt: new Array(AZ).fill(null), rs: new Array(AZ).fill(null),
+  el: Array.from({ length: EL }, () => new Array(AZ).fill(null)), kanal: new Array(KANAELE).fill(null), kr: new Array(KANAELE).fill(null) };
+function gewinn(dAz, dEl) {   // Richtantenne: cos^n-Keule, ca. 65° Halbwertsbreite
+  const c = Math.cos(rad(Math.min(90, Math.hypot(dAz, dEl))));
+  return Math.pow(Math.max(0, c), 4);
+}
+function simSchritt() {
+  simT += 0.5;
+  const antAz = norm360(simT * 60), antEl = simMitEl ? 25 + 30 * Math.sin(simT / 4) : NaN;
+  const f = [];
+  for (let w = 0; w < 10; w++) {
+    const az = norm360(antAz + w * 3), el = simMitEl ? antEl : NaN, kanal = [1, 6, 11][w % 3];
+    let mgmt = 0, data = 0, ps = 0;
+    for (const q of QUELLEN) {
+      const nah = Math.abs(q.kanal - kanal) <= 2 ? (q.kanal === kanal ? 1 : 0.35) : 0;
+      if (!nah) continue;
+      const g = gewinn(diff180(q.az, az), simMitEl ? q.el - el : 0) * nah;
+      const burst = Math.random() < q.burst ? 1.5 + Math.random() : 0.4;
+      mgmt += q.mgmt * g * 0.05; data += q.data * g * 0.05 * burst;
+      ps += g * Math.pow(10, q.rssi / 10);
+    }
+    mgmt = Math.round(mgmt + Math.random() * 0.4); data = Math.round(data + Math.random() * 0.6);
+    // Rauschpakete ohne Quelle in der Keule bekommen ein schwaches Signal (−88 … −92 dBm)
+    const rm = mgmt + data ? Math.round(ps > 1e-9 ? 10 * Math.log10(ps) + (Math.random() * 4 - 2) : -88 - Math.random() * 4) : null;
+    f.push([Math.round(simT * 1000) + w * 50, kanal, +az.toFixed(1), simMitEl ? +el.toFixed(1) : null, mgmt, data, rm, rm == null ? null : rm + 4, 50]);
+    const r = (mgmt + data) * 20, i = Math.floor(az / 5) % AZ;
+    simKarte.az[i] = simKarte.az[i] == null ? r : simKarte.az[i] + 0.3 * (r - simKarte.az[i]);
+    if (rm != null) simKarte.rs[i] = rm;
+    simKarte.alt[i] = 0;
+    if (simMitEl) { const e = Math.floor((el - EL_MIN) / EL_SCHRITT); if (e >= 0 && e < EL) simKarte.el[e][i] = simKarte.el[e][i] == null ? r : simKarte.el[e][i] + 0.3 * (r - simKarte.el[e][i]); }
+    const k = kanal - 1;
+    simKarte.kanal[k] = simKarte.kanal[k] == null ? r : simKarte.kanal[k] + 0.3 * (r - simKarte.kanal[k]);
+    if (rm != null) simKarte.kr[k] = rm;
+  }
+  // Nachbarkanäle schwach mitzeichnen (wie im echten Empfänger)
+  for (const k of [2, 3, 4, 5, 7, 8, 9, 10, 12, 13]) {
+    const n = [1, 6, 11].reduce((a, b) => Math.abs(b - k) < Math.abs(a - k) ? b : a);
+    simKarte.kanal[k - 1] = simKarte.kanal[n - 1] == null ? null : simKarte.kanal[n - 1] * (0.5 - 0.1 * Math.abs(n - k));
+  }
+  for (let i = 0; i < AZ; i++) if (simKarte.alt[i] != null) simKarte.alt[i] += 0.5;
+  beiNachricht({ type: "funk", t: Math.round(simT * 1000), az: simKarte.az.map(v => v == null ? null : Math.round(v)),
+    rs: simKarte.rs, alt: simKarte.alt.map(v => v == null ? null : Math.floor(v)),
+    el: simMitEl ? simKarte.el.map(r => r.map(v => v == null ? null : Math.round(v))) : null,
+    kanal: simKarte.kanal.map(v => v == null ? null : Math.round(v)), kr: simKarte.kr,
+    blick: [norm360(20 * Math.sin(simT / 6) + 30), 5], f,
+    stat: { batches: Math.round(simT * 2), verloren: 0, abgelehnt: 0, sync: true, richtung: true } });
+  // Physisch: Raum 600 × 500 cm, drei Ballons, eine Person
+  const pts = [];
+  for (let w = 0; w < 360; w += 4) {
+    const s = Math.sin(rad(w)), c = Math.cos(rad(w));
+    const d = Math.min(Math.abs(300 / (s || 1e-9)), Math.abs(250 / (c || 1e-9)));
+    if (d <= R_MAX) pts.push([s * d, c * d, 0]);
+  }
+  const ziele = [
+    { id: "T1", x: 120, y: 180, z: 180, status: "LOCKED" },
+    { id: "T2", x: -150, y: 90, z: 210, status: "SUCHE" },
+    { id: "T3", x: -60, y: -200, z: 160, status: "WARTET" },
+    { id: "P", x: 200 * Math.sin(simT / 5), y: -100 + 60 * Math.cos(simT / 3), z: 170, status: "PERSON" },
+  ];
+  for (const t of ziele) pts.push([t.x, t.y, t.z]);
+  beiNachricht({ type: "physisch", punkte: pts, ziele });
+}
+function simStarten() { if (simTimer) return; Z.sim = true; simTimer = setInterval(simSchritt, 500); status(); }
+function simStoppen() { clearInterval(simTimer); simTimer = null; Z.sim = false; status(); }
+
+// ======================================================================= Radar von oben
+function zeichneRadar() {
+  const { g, w, h } = vorbereiten($("#cRadar"));
+  const cx = w / 2, cy = h / 2 + 6, R = Math.max(20, Math.min(w, h) / 2 - 34), s = R / R_MAX;
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = css("--line"); g.fillStyle = css("--dim"); g.font = "11px system-ui"; g.lineWidth = 1;
+  for (let m = 100; m <= R_MAX; m += 100) { g.beginPath(); g.arc(cx, cy, m * s, 0, 7); g.stroke(); g.fillText(m / 100 + " m", cx + 3, cy - m * s + 12); }
+  for (let a = 0; a < 360; a += 45) { g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.sin(rad(a)) * R, cy - Math.cos(rad(a)) * R); g.stroke(); }
+  g.textAlign = "center"; g.fillText("vorne 0°", cx, 11); g.textAlign = "start";
+  // Funkring außen
+  const f = Z.funk;
+  if (f && $("#chkFunk").checked) {
+    for (let i = 0; i < AZ; i++) {
+      const c = farbe(f.az[i], deck(f.alt && f.alt[i])); if (!c) continue;
+      const a0 = rad(i * 5 - 90), a1 = rad(i * 5 + 5 - 90);
+      g.beginPath(); g.arc(cx, cy, R + 14, a0, a1); g.arc(cx, cy, R + 3, a1, a0, true); g.closePath(); g.fillStyle = c; g.fill();
+      // Funk zusätzlich als zarter Fächer ins Innere
+      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, a0, a1); g.closePath(); g.fillStyle = farbe(f.az[i], 0.12 * deck(f.alt && f.alt[i])); g.fill();
+    }
+  }
+  if (Z.letzteAz != null) {
+    g.strokeStyle = css("--gruen"); g.lineWidth = 2; g.beginPath(); g.moveTo(cx, cy);
+    g.lineTo(cx + Math.sin(rad(Z.letzteAz)) * (R + 14), cy - Math.cos(rad(Z.letzteAz)) * (R + 14)); g.stroke();
+  }
+  if ($("#chkPhys").checked) {
+    g.fillStyle = css("--gruen");
+    for (const p of Z.physisch) { const x = cx + p.x * s, y = cy - p.y * s; g.fillRect(x - 1.5, y - 1.5, 3, 3); }
+    for (const t of Z.ziele) {
+      const x = cx + t.x * s, y = cy - t.y * s;
+      g.strokeStyle = t.status === "PERSON" ? css("--blau") : t.status === "LOCKED" ? css("--rot") : css("--gelb");
+      g.lineWidth = 2; g.beginPath(); g.arc(x, y, 8, 0, 7); g.stroke();
+      g.fillStyle = css("--text"); g.fillText(t.id, x + 11, y + 4);
+    }
+  }
+  // Kennzahlen
+  if (f) {
+    const ges = (f.kanal || []).filter((v, k) => v != null && [0, 5, 10].includes(k)).reduce((a, b) => a + b, 0);
+    $("#kzRate").textContent = Math.round(ges);
+    let bi = -1; f.az.forEach((v, i) => { if (v != null && (bi < 0 || v > f.az[bi])) bi = i; });
+    $("#kzRicht").textContent = bi < 0 ? "–" : `${bi * 5 + 2.5}°`;
+    let bk = -1; (f.kanal || []).forEach((v, k) => { if (v != null && (bk < 0 || v > f.kanal[bk])) bk = k; });
+    $("#kzKanal").textContent = bk < 0 ? "–" : bk + 1;
+  }
+  $("#kzZiele").textContent = Z.ziele.length;
+}
+
+// ======================================================================= 3D
+const kam = { yaw: -35, pitch: 28, dist: 1400, auto: true };
+function proj(p, w, h) {
+  // Welt: x rechts, y vorne, z oben (cm). Kamera umkreist den Ursprung.
+  const cy = Math.cos(rad(kam.yaw)), sy = Math.sin(rad(kam.yaw));
+  const x1 = p[0] * cy - p[1] * sy, y1 = p[0] * sy + p[1] * cy;
+  const cp = Math.cos(rad(kam.pitch)), sp = Math.sin(rad(kam.pitch));
+  const tiefe = y1 * cp + p[2] * sp, hoch = p[2] * cp - y1 * sp;
+  const d = kam.dist + tiefe, f = Math.min(w, h) * 1.15;
+  return { x: w / 2 + x1 * f / d, y: h * 0.62 - hoch * f / d, t: d };
+}
+function zeichne3D() {
+  const { g, w, h } = vorbereiten($("#c3d"));
+  g.clearRect(0, 0, w, h);
+  const P = p => proj(p, w, h);
+  const flaechen = [];
+  // Boden-Raster
+  g.strokeStyle = css("--line"); g.lineWidth = 1;
+  for (let v = -R_MAX; v <= R_MAX; v += 100) {
+    let a = P([v, -R_MAX, 0]), b = P([v, R_MAX, 0]); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+    a = P([-R_MAX, v, 0]); b = P([R_MAX, v, 0]); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
+  const vorn = P([0, R_MAX + 40, 0]); g.fillStyle = css("--dim"); g.font = "12px system-ui"; g.fillText("vorne", vorn.x - 14, vorn.y);
+  // Funk
+  const f = Z.funk, RF = R_MAX * 0.95;
+  if (f && $("#chkFunk").checked) {
+    if (f.el) {
+      for (let e = 0; e < EL; e++) for (let i = 0; i < AZ; i++) {
+        const v = f.el[e][i]; if (v == null) continue;
+        const a0 = rad(i * 5), a1 = rad(i * 5 + 5), e0 = rad(EL_MIN + e * EL_SCHRITT), e1 = e0 + rad(EL_SCHRITT);
+        const pt = (a, el) => [RF * Math.cos(el) * Math.sin(a), RF * Math.cos(el) * Math.cos(a), ANT_H + RF * Math.sin(el)];
+        flaechen.push({ p: [pt(a0, e0), pt(a1, e0), pt(a1, e1), pt(a0, e1)].map(P), c: farbe(v, 0.55) });
+      }
+    } else {
+      for (let i = 0; i < AZ; i++) {
+        const v = f.az[i]; if (v == null) continue;
+        const a0 = rad(i * 5), a1 = rad(i * 5 + 5), hz = 40 + 220 * Math.min(1, Math.log10(1 + v) / Math.log10(1 + Z.maxRate));
+        const pt = (a, z) => [RF * Math.sin(a), RF * Math.cos(a), z];
+        flaechen.push({ p: [pt(a0, 0), pt(a1, 0), pt(a1, hz), pt(a0, hz)].map(P), c: farbe(v, 0.45 * deck(f.alt && f.alt[i])) });
+      }
+    }
+  }
+  // Physisch: Punkte mit Stiel, Ziele als Kugel
+  if ($("#chkPhys").checked) {
+    for (const q of Z.physisch) {
+      const a = P([q.x, q.y, 0]), b = P([q.x, q.y, Math.max(q.z, 30)]);
+      flaechen.push({ linie: [a, b], t: (a.t + b.t) / 2, c: css("--gruen") });
+    }
+    for (const t of Z.ziele) {
+      const b = P([t.x, t.y, t.z]), a = P([t.x, t.y, 0]);
+      flaechen.push({ ziel: t, a, b, t: b.t });
+    }
+  }
+  // Antenne/Turret
+  const fuss = P([0, 0, 0]), kopf = P([0, 0, ANT_H]);
+  flaechen.push({ linie: [fuss, kopf], t: kopf.t, c: css("--text"), breit: 4 });
+  if (Z.letzteAz != null) {
+    const sp = P([Math.sin(rad(Z.letzteAz)) * RF, Math.cos(rad(Z.letzteAz)) * RF, ANT_H]);
+    flaechen.push({ linie: [kopf, sp], t: (kopf.t + sp.t) / 2, c: css("--gruen"), breit: 1.5 });
+  }
+  // Maler-Algorithmus: hinten zuerst
+  for (const fl of flaechen) if (fl.p) fl.t = fl.p.reduce((s, q) => s + q.t, 0) / fl.p.length;
+  flaechen.sort((a, b) => b.t - a.t);
+  for (const fl of flaechen) {
+    if (fl.p) { g.beginPath(); fl.p.forEach((q, k) => k ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)); g.closePath(); g.fillStyle = fl.c; g.fill(); }
+    else if (fl.linie) { g.strokeStyle = fl.c; g.lineWidth = fl.breit || 1; g.beginPath(); g.moveTo(fl.linie[0].x, fl.linie[0].y); g.lineTo(fl.linie[1].x, fl.linie[1].y); g.stroke(); }
+    else if (fl.ziel) {
+      const t = fl.ziel, col = t.status === "PERSON" ? css("--blau") : t.status === "LOCKED" ? css("--rot") : css("--gelb");
+      g.strokeStyle = col; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(fl.a.x, fl.a.y); g.lineTo(fl.b.x, fl.b.y); g.stroke(); g.setLineDash([]);
+      const r = Math.max(4, 9000 / fl.b.t); g.fillStyle = col; g.beginPath(); g.arc(fl.b.x, fl.b.y, r, 0, 7); g.fill();
+      g.fillStyle = css("--text"); g.font = "12px system-ui"; g.fillText(`${t.id} ${t.status || ""}`, fl.b.x + r + 3, fl.b.y + 4);
+    }
+  }
+}
+// Bedienung 3D: ziehen, Mausrad, zwei Finger
+(() => {
+  const cv = $("#c3d"); let zug = null, pinch = null;
+  cv.addEventListener("pointerdown", e => { zug = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => {
+    if (!zug || pinch) return;
+    kam.yaw += (e.clientX - zug.x) * 0.4; kam.pitch = Math.max(5, Math.min(85, kam.pitch + (e.clientY - zug.y) * 0.3));
+    zug = { x: e.clientX, y: e.clientY }; kam.auto = false; $("#btnDreh").textContent = "Auto-Drehen: aus"; zeichne3D();
+  });
+  cv.addEventListener("pointerup", () => zug = null);
+  cv.addEventListener("wheel", e => { e.preventDefault(); kam.dist = Math.max(500, Math.min(4000, kam.dist * (1 + Math.sign(e.deltaY) * 0.1))); zeichne3D(); }, { passive: false });
+  cv.addEventListener("touchstart", e => { if (e.touches.length === 2) pinch = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); }, { passive: true });
+  cv.addEventListener("touchmove", e => {
+    if (e.touches.length !== 2 || !pinch) return;
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    kam.dist = Math.max(500, Math.min(4000, kam.dist * pinch / d)); pinch = d; zeichne3D();
+  }, { passive: true });
+  cv.addEventListener("touchend", () => pinch = null);
+})();
+
+// ======================================================================= Kanäle
+function zeichneKanal() {
+  const f = Z.funk, { g, w, h } = vorbereiten($("#cKanal"));
+  g.clearRect(0, 0, w, h);
+  const bw = w / KANAELE, unten = h - 34;
+  g.font = "11px system-ui"; g.textAlign = "center";
+  for (let k = 0; k < KANAELE; k++) {
+    const v = f && f.kanal ? f.kanal[k] : null, x = k * bw;
+    const hoehe = v == null ? 0 : (unten - 14) * Math.min(1, Math.log10(1 + v) / Math.log10(1 + Z.maxRate));
+    g.fillStyle = v == null ? css("--line") : farbe(v); g.fillRect(x + 3, unten - hoehe, bw - 6, Math.max(2, hoehe));
+    g.fillStyle = [0, 5, 10].includes(k) ? css("--text") : css("--dim"); g.fillText(k + 1, x + bw / 2, unten + 14);
+    const rs = f && f.kr ? f.kr[k] : null;
+    g.fillStyle = css("--dim"); g.fillText(rs == null ? "" : Math.round(rs), x + bw / 2, unten + 28);
+    if (v != null) { g.fillStyle = css("--text"); g.fillText(Math.round(v), x + bw / 2, unten - hoehe - 4); }
+  }
+  g.textAlign = "start";
+  // Wasserfall
+  const W = vorbereiten($("#cWasser")); W.g.clearRect(0, 0, W.w, W.h);
+  const zh = W.h / 120, cw = W.w / KANAELE;
+  Z.wasser.forEach((zeile, r) => zeile.forEach((v, k) => { if (v != null) { W.g.fillStyle = farbe(v); W.g.fillRect(k * cw, r * zh, cw - 1, zh + 0.5); } }));
+}
+
+// ======================================================================= Kamera-Overlay
+function zeichneKamera() {
+  const cv = $("#cKam"), box = cv.parentElement.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = box.width * dpr; cv.height = box.height * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = box.width, h = box.height, f = Z.funk;
+  g.clearRect(0, 0, w, h);
+  if ($("#kamImg").hidden) { g.strokeStyle = "#1d3b2e"; for (let x = 0; x < w; x += w / 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } }
+  if (!f || !f.blick) { g.fillStyle = "#7fa896"; g.font = "13px system-ui"; g.fillText("Blickrichtung der Kamera unbekannt", 10, 20); return; }
+  const [pan, tilt] = f.blick, vfov = HFOV * 0.75;
+  const xVon = az => (0.5 + diff180(pan, az) / HFOV) * w;
+  for (let i = 0; i < AZ; i++) {
+    const a0 = i * 5, a1 = a0 + 5;
+    if (Math.abs(diff180(pan, a0 + 2.5)) > HFOV / 2 + 2.5) continue;
+    const x0 = xVon(a0), x1 = xVon(a1);
+    if (f.el) {
+      for (let e = 0; e < EL; e++) {
+        const v = f.el[e][i]; if (v == null) continue;
+        const e0 = EL_MIN + e * EL_SCHRITT, y1 = (0.5 - (e0 - tilt) / vfov) * h, y0 = (0.5 - (e0 + EL_SCHRITT - tilt) / vfov) * h;
+        g.fillStyle = farbe(v, 0.35); g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      }
+    } else {
+      const v = f.az[i]; if (v == null) continue;
+      g.fillStyle = farbe(v, 0.28 * deck(f.alt && f.alt[i])); g.fillRect(x0, 0, x1 - x0, h);
+    }
+  }
+  // Fadenkreuz und Skala
+  g.strokeStyle = "rgba(214,245,230,.8)"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(w / 2 - 14, h / 2); g.lineTo(w / 2 + 14, h / 2); g.moveTo(w / 2, h / 2 - 14); g.lineTo(w / 2, h / 2 + 14); g.stroke();
+  g.fillStyle = "rgba(214,245,230,.9)"; g.font = "12px system-ui"; g.textAlign = "center";
+  for (let d = -Math.floor(HFOV / 20) * 10; d <= HFOV / 2; d += 10) {
+    const x = (0.5 + d / HFOV) * w;
+    if (x > 16 && x < w - 16) g.fillText(norm360(pan + d).toFixed(0) + "°", x, h - 8);   // Randbeschriftung nicht abschneiden
+  }
+  g.textAlign = "start";
+}
+
+// ======================================================================= Status
+function zeichneStatus() {
+  const f = Z.funk, s = f && f.stat ? f.stat : {};
+  const zeilen = [
+    ["Quelle", Z.sim ? "Simulation" : Z.verbunden ? "WebSocket" : "keine"],
+    ["Batches vom Sniffer", s.batches ?? "–"], ["verloren", s.verloren ?? "–"], ["abgelehnt", s.abgelehnt ?? "–"],
+    ["Zeitabgleich", s.sync ? "ok" : "–"], ["Antennenrichtung", s.richtung ? "bekannt" : "fehlt"],
+    ["Höhenwinkel", f && f.el ? "ja (v2)" : "nein (v1)"], ["Kamera-Sichtfeld", HFOV + "°"],
+  ];
+  $("#stat tbody").innerHTML = zeilen.map(z => `<tr><th>${z[0]}</th><td>${z[1]}</td></tr>`).join("");
+  $("#recF").textContent = Z.recFunk.length; $("#recP").textContent = Z.recPhys.length;
+}
+
+// Nur sichtbare Bereiche zeichnen (auf dem Handy ist immer nur ein Reiter sichtbar)
+const sichtbar = id => { const e = $(id); return e.offsetParent !== null && e.getBoundingClientRect().width > 20; };
+function zeichneAlles() {
+  if (sichtbar("#cRadar")) zeichneRadar();
+  if (sichtbar("#c3d")) zeichne3D();
+  if (sichtbar("#cKanal")) zeichneKanal();
+  if (sichtbar("#cKam")) zeichneKamera();
+  zeichneStatus(); status();
+}
+
+// ======================================================================= Aufnahme & Download
+function csv(kopf, zeilen) {
+  const zelle = v => v == null ? "" : typeof v === "number" ? String(v).replace(".", ",") : `"${String(v).replace(/"/g, '""')}"`;
+  return "﻿" + [kopf.join(";"), ...zeilen.map(z => z.map(zelle).join(";"))].join("\r\n");
+}
+function laden(name, text, typ) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: typ })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+const stempel = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+$("#btnRec").onclick = () => {
+  Z.rec = !Z.rec; $("#btnRec").classList.toggle("an", Z.rec); $("#btnRec").textContent = Z.rec ? "■ Stopp" : "● Aufnahme";
+};
+$("#dlFunk").onclick = () => laden(`funk_${stempel()}.csv`, csv(["zeit_ms_unix", "t_ms_geraet", "kanal", "azimut_grad", "hoehe_grad", "pakete_mgmt", "pakete_daten", "rssi_mittel_dbm", "rssi_max_dbm", "dauer_ms"], Z.recFunk), "text/csv");
+$("#dlPhys").onclick = () => laden(`physisch_${stempel()}.csv`, csv(["zeit_ms_unix", "art", "id", "x_cm", "y_cm", "z_cm", "status"], Z.recPhys), "text/csv");
+$("#dlJson").onclick = () => laden(`aufnahme_${stempel()}.json`, JSON.stringify({ erstellt: new Date().toISOString(), hinweis: "nur Zählwerte, keine Adressen oder Inhalte", funk: Z.recFunk, physisch: Z.recPhys }), "application/json");
+$("#btnLeeren").onclick = () => { Z.recFunk = []; Z.recPhys = []; zeichneStatus(); };
+
+// ======================================================================= Bedienung
+$("#btnSim").onclick = () => Z.sim ? simStoppen() : simStarten();
+$("#btnDreh").onclick = () => { kam.auto = !kam.auto; $("#btnDreh").textContent = "Auto-Drehen: " + (kam.auto ? "an" : "aus"); };
+$("#chkFunk").onchange = $("#chkPhys").onchange = zeichneAlles;
+$("#handAz").oninput = e => {
+  $("#handWert").textContent = e.target.value + "°";
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "funkwinkel", az: +e.target.value }));
+};
+$("#btnTheme").onclick = () => {
+  const r = document.documentElement, neu = r.dataset.theme === "light" ? "dark" : "light";
+  r.dataset.theme = neu; try { localStorage.setItem("funkTheme", neu); } catch (e) {}
+  zeichneAlles();
+};
+try { const t = localStorage.getItem("funkTheme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+$("#reiter").onclick = e => {
+  const b = e.target.closest("button[data-tab]"); if (!b) return;
+  document.querySelectorAll("#reiter button").forEach(x => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("aktiv", t.id === "tab-" + b.dataset.tab));
+  zeichneAlles();
+};
+const kamUrl = PARAM.get("kamera");
+if (kamUrl) { const i = $("#kamImg"); i.src = kamUrl; i.hidden = false; i.onerror = () => { i.hidden = true; $("#kamInfo").textContent = "Kamerabild nicht erreichbar: " + kamUrl; }; }
+addEventListener("resize", zeichneAlles);
+(function drehen() { if (kam.auto && sichtbar("#c3d")) { kam.yaw += 0.25; zeichne3D(); } setTimeout(() => requestAnimationFrame(drehen), 50); })();
+
+verbinden();
+zeichneAlles();
+</script>
+</body>
+</html>
